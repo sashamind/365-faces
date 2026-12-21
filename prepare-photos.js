@@ -119,7 +119,7 @@ async function main() {
 
   for (const dir of fs.readdirSync(SRC_DIR).sort(natural)) {
     const srcDir = path.join(SRC_DIR, dir);
-    if (!fs.statSync(srcDir).isDirectory()) continue;
+    if (dir === ".prepared" || !fs.lstatSync(srcDir).isDirectory()) continue;
 
     const m = dir.match(/^(\d{1,3})(?:[-_](.*))?$/);
     if (!m) { console.warn(`⚠ Пропущена «${dir}» — имя должно начинаться с номера дня`); continue; }
@@ -137,14 +137,18 @@ async function main() {
     });
     if (!files.length) continue;
 
-    // Папка результата пересоздаётся целиком — исходник главный
-    const outName = String(day).padStart(3, '0') + (name ? `-${name}` : '');
-    const outDir  = path.join(OUT_DIR, outName);
-    for (const old of fs.readdirSync(OUT_DIR)) {
-      const mm = old.match(/^(\d{1,3})(?:[-_]|$)/);
-      if (mm && parseInt(mm[1], 10) === day) fs.rmSync(path.join(OUT_DIR, old), { recursive: true });
+    const outName = String(day).padStart(3, '0') + (name ? '-' + name : '');
+    const existing = fs.readdirSync(OUT_DIR).find(entry =>
+      Number(entry.match(/^(\d{1,3})(?:[-_]|$)/)?.[1]) === day);
+    if (existing && !process.argv.includes('--preview')) {
+      console.log('Пропущен готовый день ' + existing);
+      continue;
     }
-    fs.mkdirSync(outDir, { recursive: true });
+
+    // Готовим отдельно. Незавершённые сборки не попадут в каталог.
+    const staging = path.join(SRC_DIR, '.prepared');
+    fs.mkdirSync(staging, { recursive: true });
+    const outDir = fs.mkdtempSync(path.join(staging, outName + '-'));
 
     let framed = 0;
     for (let i = 0; i < files.length; i++) {
@@ -152,6 +156,11 @@ async function main() {
     }
     await makeThumb(path.join(outDir, '1.jpg'), path.join(outDir, 'thumb.jpg'));
 
+    if (process.argv.includes('--preview')) {
+      console.log('Для сравнения: ' + outDir);
+      continue;
+    }
+    fs.renameSync(outDir, path.join(OUT_DIR, outName));
     console.log(`✓ ${outName}: ${files.length} фото, рамок срезано: ${framed}`);
   }
 }

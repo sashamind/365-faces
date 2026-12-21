@@ -283,6 +283,59 @@ html, body {
   transform: scale(1.3);
 }
 
+#about-open, #about button, #status button {
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+#about-open {
+  position: absolute;
+  top: 46px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  z-index: 4;
+  font-size: 12px;
+  color: #555;
+  padding: 5px;
+  white-space: nowrap;
+}
+#about-open:hover, #about a, #status button { color: #d32b2b; }
+#about {
+  margin: auto;
+  width: min(460px, 92vw);
+  border: none;
+  color: #202020;
+}
+#about::backdrop { background: rgb(0 0 0 / 48%); }
+#about article { padding: clamp(22px, 5vw, 40px); font-size: 15px; line-height: 1.55; }
+#about form { float: right; }
+#about button { font-size: 25px; width: 36px; }
+#about h1 { font-weight: 500; letter-spacing: -.04em; }
+#about p { margin: 16px 0; }
+#about a { display: inline-block; font-size: 13px; margin-right: 14px; }
+#status {
+  position: fixed;
+  z-index: 20;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px;
+  background: white;
+  font-size: 14px;
+  text-align: center;
+  box-shadow: 0 3px 20px #0001;
+}
+#status button { padding: 6px; }
+@media (max-width: 900px) {
+  #about-open { position: static; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .series-dot { transition: none; }
+}
+
 /* ============================================
    ЛОГОТИПЫ
    ============================================ */
@@ -348,7 +401,7 @@ html, body {
 
 #grid-mobile {
   display: grid;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: minmax(0, 1fr);
   grid-auto-flow: column;
   height: 100%;
   gap: 4px;
@@ -378,13 +431,12 @@ html, body {
     min-height: calc(100vh + 60px);
   }
 
-  /* Высота = большой вьюпорт (бар спрятан): изначально бар Safari
-     перекрывает низ сетки, после скролла прячется — пустой полосы нет */
+  /* Следуем за видимой высотой при сворачивании и раскрытии панели Safari. */
   #app {
     flex-direction: column;
     bottom: auto;
-    height: 100vh;   /* фолбэк для старых браузеров */
-    height: 100lvh;
+    height: 100vh;
+    height: 100dvh;
   }
 
   #col-left,
@@ -472,9 +524,21 @@ html, body {
 
   #col-bottom::-webkit-scrollbar { display: none; }
 
-  /* На телефоне градиент ниже — сетка и так невысокая */
+  /* Подсвечиваем только те края ленты, за которыми ещё есть фото. */
+  #col-bottom {
+    --edge: clamp(54px, 17vw, 84px);
+    --fade: linear-gradient(to right,
+      rgba(0, 0, 0, var(--left-alpha, 1)),
+      black var(--edge),
+      black calc(100% - var(--edge)),
+      rgba(0, 0, 0, var(--right-alpha, 0)));
+    -webkit-mask-image: var(--fade);
+    mask-image: var(--fade);
+  }
+
+  /* Нижний градиент остаётся только на десктопе. */
   #app::after {
-    height: 100px;
+    content: none;
   }
 
   /* Home-индикатор iPhone не перекрывает нижний ряд сетки */
@@ -501,4 +565,36 @@ html, body {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+.carousel-slide img:not([data-state="ready"]) { visibility: hidden; }
+#photo-state {
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: #bcbcbc;
+  cursor: pointer;
+}
+#photo-state:disabled { pointer-events: none; opacity: 1; }
+#photo-state:disabled::before {
+  content: '';
+  display: block;
+  margin: auto;
+  width: 19px;
+  height: 19px;
+  border: 2px solid #eaeaea;
+  border-top-color: #bababa;
+  border-radius: 50%;
+  animation: photo-spin .85s linear infinite, photo-appear .15s .12s both;
+}
+#photo-state:enabled::before { content: '↻'; font: 26px sans-serif; }
+@keyframes photo-spin { to { transform: rotate(360deg); } }
+@keyframes photo-appear { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  #photo-state:disabled::before { animation: none; }
 }

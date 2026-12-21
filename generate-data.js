@@ -71,6 +71,7 @@ async function main() {
         continue;
       }
 
+      if (result[id]) throw new Error("Повтор номера дня " + id);
       const entry = { series };
 
       const name = (m[2] || '').trim();
@@ -90,7 +91,10 @@ async function main() {
     }
   }
 
-  fs.writeFileSync(OUT_FILE, JSON.stringify(result, null, 2) + '\n');
+  if (!Object.keys(result).length) throw new Error("Пустой каталог. Сохранён прежний people.json");
+  const temp = OUT_FILE + "." + process.pid + ".tmp";
+  fs.writeFileSync(temp, JSON.stringify(result, null, 2) + '\n');
+  fs.renameSync(temp, OUT_FILE);
   console.log(`✓ people.json: ${Object.keys(result).length} записей, новых превью: ${thumbsMade}`);
 }
 

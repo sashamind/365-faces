@@ -22,12 +22,10 @@
   <!-- Ранние соединения: шрифты и хостинг картинок -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="preconnect" href="https://picsum.photos" />
-  <link rel="preconnect" href="https://fastly.picsum.photos" />
 
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&display=swap" rel="stylesheet" />
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <link rel="stylesheet" href="style.css?v=19" />
+  <link rel="stylesheet" href="style.css?v=28" />
 </head>
 <body>
 <div id="app">
@@ -43,10 +41,11 @@
     <!-- Шапка с логотипами — на мобайле отдельная строка над фото -->
     <div id="logos-header">
       <div id="project-logo">
-        <img src="logo.svg" alt="Лица" id="logo-svg" />
+        <a href="./" aria-label="На главную — 365 лиц"><img src="logo.svg" alt="Лица" id="logo-svg" /></a>
       </div>
+      <button hidden id="about-open" aria-haspopup="dialog">О проекте</button>
       <div id="project-logo-bottom">
-        <img src="logo2.svg" alt="Митин" id="logo-svg-bottom" />
+        <a href="./" aria-label="На главную — 365 лиц"><img src="logo2.svg" alt="Митин" id="logo-svg-bottom" /></a>
       </div>
     </div>
 
@@ -62,6 +61,8 @@
 
       <!-- Мобильный карусель (десктоп: скрыт) -->
       <div id="carousel-outer"></div>
+
+      <button id="photo-state" hidden aria-label="Загрузка фото"></button>
 
       <!-- Подпись: имя | точки | номер -->
       <div id="featured-footer">
@@ -79,12 +80,24 @@
     <div id="grid-right" role="group" aria-label="Портреты, часть 2"></div>
   </div>
 
-  <!-- Мобильная сетка — горизонтальный скролл, 2 ряда -->
+  <!-- Мобильная сетка — горизонтальный скролл, один ряд -->
   <div id="col-bottom">
     <div id="grid-mobile" role="group" aria-label="Портреты"></div>
   </div>
 
 </div><!-- #app -->
-  <script src="script.js?v=17"></script>
+  <div id="status" role="status" hidden><span></span> <button hidden>Повторить</button></div>
+  <dialog id="about" aria-labelledby="about-title">
+    <article>
+      <form method="dialog"><button aria-label="Закрыть">×</button></form>
+      <h1 id="about-title">365 лиц</h1>
+      <p>Фотопроект Руслана Митина. Замысел простой — по одному портрету на каждый день года.</p>
+      <p>В апреле 2026 года в Instagram студии вышла серия с Дашей под номером 10. В мае вышли серии с Сашей, Максимом и Дашей. В августе Руслан опубликовал съёмку Кати с подписью «Проект Лица».</p>
+      <p>На сайте собрана часть проекта. У каждого героя своя серия. Нажмите на портрет, чтобы увидеть следующий кадр. Адрес страницы ведёт прямо к выбранному снимку.</p>
+      <a href="https://www.instagram.com/mitinruslan.photo/" target="_blank" rel="noopener">Руслан Митин ↗</a>
+      <a href="https://www.instagram.com/mitin.studio/" target="_blank" rel="noopener">Студия ↗</a>
+    </article>
+  </dialog>
+  <script src="script.js?v=27"></script>
 </body>
 </html>

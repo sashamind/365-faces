@@ -7,7 +7,6 @@ const CONFIG = {
   featuredAspect:   4 / 5,   // область большого фото: фото вписано целиком
   centerWidthRatio: 0.28,
   cellGap:          10,
-  fadeDuration:     0.4,
   stepDelay:        36,
   scrollDelay:      22,
   hoverDelay:       1000,
@@ -36,66 +35,41 @@ if (!window.gsap) {
   };
 }
 
-/* ============================================
-   ИМЕНА
-   ============================================ */
-const NAMES = [
-  'Иван','Мария','Алексей','Анна','Дмитрий',
-  'Елена','Сергей','Ольга','Андрей','Наталья',
-];
-
-/* ============================================
-   ДАННЫЕ О ЛЮДЯХ — заглушки picsum
-   ============================================ */
-function buildPeopleData() {
-  const data = {};
-  for (let id = 1; id <= CONFIG.total; id++) {
-    const seriesCount = 2 + (id % 5);
-    const series = [];
-    for (let s = 1; s <= seriesCount; s++) {
-      series.push(`https://picsum.photos/seed/${id * 100 + s}/800/1000`);
-    }
-    data[id] = { id, name: NAMES[id % NAMES.length], series, real: false };
-  }
-  return data;
-}
-
-/* ============================================
-   РЕАЛЬНЫЕ ДАННЫЕ — people.json
-   Генерируется автоматически из папки photos/
-   (см. generate-data.js). Найденные записи
-   перекрывают заглушки, остальные дни — picsum.
-   ============================================ */
 async function loadRealData() {
-  try {
-    const res = await fetch('people.json', { cache: 'no-cache' });
-    if (!res.ok) return;
-    const real = await res.json();
-    Object.entries(real).forEach(([id, p]) => {
-      const num = parseInt(id);
-      if (!PEOPLE_DATA[num] || !p.series || !p.series.length) return;
-      PEOPLE_DATA[num] = {
-        id:     num,
-        name:   p.name || '',  // без имени — пустая подпись, не выдуманное
-        series: p.series,
-        thumb:  p.thumb || null,
-        real:   true,
-      };
-    });
-  } catch (_) {
-    // people.json нет — работаем на заглушках
+  const response = await fetch('people.json', { cache: 'no-cache', signal: AbortSignal.timeout?.(12000) });
+  if (!response.ok) throw new Error('Нет доступа к каталогу');
+  const data = await response.json();
+  for (const [key, person] of Object.entries(data)) {
+    const id = Number(key);
+    if (!Number.isInteger(id) || id < 1 || id > CONFIG.total) continue;
+    if (!Array.isArray(person?.series) || !person.series.length ||
+        !person.series.every(src => typeof src === 'string' && src.startsWith('photos/'))) continue;
+    PEOPLE_DATA[id] = { id, name: person.name || '', series: person.series, thumb: person.thumb };
   }
+  if (!Object.keys(PEOPLE_DATA).length) throw new Error('Нет портретов');
 }
 
-/* ============================================
-   ПРЕВЬЮ ДЛЯ ЯЧЕЙКИ СЕТКИ
-   Реальное фото: thumb.jpg или первое из серии,
-   заглушка: picsum нужного размера
-   ============================================ */
-function thumbSrc(photoNum, w, h) {
-  const p = PEOPLE_DATA[photoNum];
-  if (p && p.real) return p.thumb || p.series[0];
-  return `https://picsum.photos/seed/${photoNum * 100 + 1}/${w}/${h}`;
+const statusBox = document.getElementById('status');
+function notice(message = '', retry = false) {
+  clearTimeout(notice.timer);
+  if (message && !retry) notice.timer = setTimeout(() => notice(), 2800);
+  statusBox.hidden = !message;
+  statusBox.querySelector('span').textContent = message;
+  statusBox.querySelector('button').hidden = !retry;
+}
+
+function readLink() {
+  const match = location.hash.match(/^#(\d{1,3})(?:\/(\d+))?$/);
+  const id = Number(match?.[1]);
+  const index = Number(match?.[2] ?? 1) - 1;
+  if (PEOPLE_DATA[id]?.series[index]) return { id, index };
+  if (location.hash) notice('Портрет или кадр не найден. Открыта другая фотография.');
+  return null;
+}
+
+function syncLink() {
+  const hash = '#' + String(currentPersonId).padStart(3, '0') + '/' + (currentSeriesIdx + 1);
+  if (location.hash !== hash) history.replaceState(null, '', hash);
 }
 
 /* ============================================
@@ -123,7 +97,7 @@ function createCell(photoNum, w, h) {
   const cell = document.createElement('div');
   cell.className   = 'cell cell-hidden';
   cell.dataset.num = photoNum;
-  cell.dataset.src = thumbSrc(photoNum, w, h);
+  cell.dataset.src = PEOPLE_DATA[photoNum].thumb || PEOPLE_DATA[photoNum].series[0];
   cell.tabIndex    = 0;
   cell.setAttribute('role', 'button');
   cell.setAttribute('aria-label', personLabel(photoNum));
@@ -132,6 +106,10 @@ function createCell(photoNum, w, h) {
   img.alt      = '';
   img.decoding = 'async';
 
+  img.onerror = () => {
+    img.onerror = null;
+    img.src = PEOPLE_DATA[photoNum].series[0];
+  };
   cell.appendChild(img);
   return cell;
 }
@@ -156,8 +134,7 @@ const logoRight    = document.getElementById('project-logo-bottom');
 let cellsMobile = [];
 
 // Crossfade слои
-let isFading   = false;
-let pendingSrc = null;
+
 let layerTop   = imgA;
 let layerBot   = imgB;
 
@@ -172,9 +149,6 @@ let observerRight = null;
 
 // Данные
 let PEOPLE_DATA = {};
-
-// Кэш предзагруженных изображений
-const preloadCache = {};
 
 // Флаг первого показа
 let isFirstLoad = true;
@@ -199,8 +173,8 @@ function calcLayout() {
   const sideW   = Math.floor(vw * (1 - CONFIG.centerWidthRatio) / 2);
   const centerW = vw - sideW * 2;
 
-  const reservedH = 28 + 28 + 40;
-  const maxFeatH  = vh - reservedH;
+  const reservedH = 190;
+  const maxFeatH  = Math.max(100, vh - reservedH);
 
   let featW = centerW - 32;
   let featH = Math.round(featW / CONFIG.featuredAspect);
@@ -244,41 +218,27 @@ function shuffleArray(arr) {
    повторами реальных: перемешанными кругами, чтобы
    все люди встречались поровну. Ячейка-повтор
    ведёт на настоящего человека и его день.
-   Пока реальных нет — заглушки picsum.
    Перемешивается один раз, при resize сохраняется
    ============================================ */
 let shuffledIndices = null;
 
 function getShuffledIndices() {
   if (!shuffledIndices) {
-    const all  = Array.from({ length: CONFIG.total }, (_, i) => i + 1);
-    const real = all.filter(id => PEOPLE_DATA[id].real);
-    const fake = all.filter(id => !PEOPLE_DATA[id].real);
-    shuffleArray(real);
-
-    if (!real.length) {
-      shuffleArray(fake);
-      shuffledIndices = fake;
-    } else {
-      const repeats = [];
-      while (repeats.length < fake.length) {
-        const round = [...real];
-        shuffleArray(round);
-        // Стык кругов — без одного и того же человека подряд
-        if (round.length > 1 && round[0] === repeats[repeats.length - 1]) round.push(round.shift());
-        repeats.push(...round);
-      }
-      shuffledIndices = real.concat(repeats.slice(0, fake.length));
+    const ids = Object.keys(PEOPLE_DATA).map(Number);
+    shuffledIndices = [];
+    while (shuffledIndices.length < CONFIG.total) {
+      const round = [...ids];
+      shuffleArray(round);
+      if (round.length > 1 && round[0] === shuffledIndices.at(-1)) round.push(round.shift());
+      shuffledIndices.push(...round.slice(0, CONFIG.total - shuffledIndices.length));
     }
   }
   return shuffledIndices;
 }
 
-// Случайный день с реальным фото (или любой, пока реальных нет)
 function randomPersonId() {
-  const real = Object.values(PEOPLE_DATA).filter(p => p.real).map(p => p.id);
-  if (real.length) return real[Math.floor(Math.random() * real.length)];
-  return Math.floor(Math.random() * CONFIG.total) + 1;
+  const ids = Object.keys(PEOPLE_DATA);
+  return Number(ids[Math.floor(Math.random() * ids.length)]);
 }
 
 /* ============================================
@@ -371,33 +331,47 @@ function applyMobileLayout() {
 }
 
 /* ============================================
-   МОБИЛЬНАЯ СЕТКА — 2 ряда, горизонтальный скролл
+   МОБИЛЬНАЯ СЕТКА — один ряд, горизонтальный скролл
    ============================================ */
+function updateStripEdges() {
+  const strip = document.getElementById('col-bottom');
+  const left = strip.scrollLeft;
+  const right = strip.scrollWidth - strip.clientWidth - left;
+  // Нарастание за первые 36 пикселей, с учётом упругой прокрутки Safari.
+  const alpha = distance => 1 - Math.min(1, Math.max(0, distance / 36));
+  strip.style.setProperty('--left-alpha', alpha(left));
+  strip.style.setProperty('--right-alpha', alpha(right));
+}
+
+function sizeMobileGrid() {
+  const bottom = document.getElementById('col-bottom');
+  const grid = document.getElementById('grid-mobile');
+  if (!bottom.clientHeight) return;
+  const css = getComputedStyle(grid);
+  const height = bottom.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom);
+  const width = Math.max(1, Math.round(height * CONFIG.photoAspect));
+  const oldWidth = parseFloat(grid.style.gridAutoColumns);
+  if (width === oldWidth) return;
+
+  // Оставляем на месте видимую миниатюру, когда меняется высота Safari.
+  const gap = parseFloat(css.columnGap);
+  const position = oldWidth ? bottom.scrollLeft / (oldWidth + gap) : 0;
+  grid.style.gridAutoColumns = width + 'px';
+  bottom.scrollLeft = position * (width + gap);
+}
+
 function buildMobileGrid() {
-  const colBottom  = document.getElementById('col-bottom');
-  const gridEl     = document.getElementById('grid-mobile');
-  const gap        = 4;
-  const appH       = document.getElementById('app').offsetHeight || window.innerHeight;
-  const containerH = colBottom.offsetHeight || Math.round(appH * 0.37);
-
-  // Реальные паддинги из CSS — учитывают env(safe-area-inset-bottom)
-  const cs   = getComputedStyle(gridEl);
-  const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-
-  const cellH = Math.floor((containerH - padY - gap) / 2);
-  const cellW = Math.round(cellH * CONFIG.photoAspect);
-
+  const gridEl = document.getElementById('grid-mobile');
   gridEl.innerHTML = '';
-  gridEl.style.gridAutoColumns   = cellW + 'px';
-  gridEl.style.gridTemplateRows  = `repeat(2, ${cellH}px)`;
-
+  sizeMobileGrid();
   const indices = getShuffledIndices();
 
   cellsMobile = indices.map(photoNum => {
-    const cell = createCell(photoNum, cellW * 2, cellH * 2);
+    const cell = createCell(photoNum);
     gridEl.appendChild(cell);
     return cell;
   });
+  updateStripEdges();
 }
 
 /* ============================================
@@ -406,12 +380,7 @@ function buildMobileGrid() {
 function attachMobileEvents() {
   const colBottom = document.getElementById('col-bottom');
   let activeCell  = null;
-
-  // Предзагрузка серии уже при касании — выигрываем ~100мс до клика
-  colBottom.addEventListener('touchstart', (e) => {
-    const cell = e.target.closest('.cell');
-    if (cell) preloadSeries(parseInt(cell.dataset.num));
-  }, { passive: true });
+  colBottom.addEventListener('scroll', updateStripEdges, { passive: true });
 
   colBottom.addEventListener('click', (e) => {
     const cell = e.target.closest('.cell');
@@ -448,74 +417,50 @@ function animateMobileGrid() {
 }
 
 /* ============================================
-   ПРЕДЗАГРУЗКА СЕРИИ ФОТО
-   Загружаем в фоне, чтобы показ был мгновенным
+   Смена кадра после загрузки
    ============================================ */
-function preloadSeries(personId) {
-  const person = PEOPLE_DATA[personId];
-  if (!person) return;
-  person.series.forEach(src => {
-    if (preloadCache[src]) return;
-    const img = new Image();
-    img.src = src;
-    preloadCache[src] = img;
-  });
+const photoState = document.getElementById('photo-state');
+function setPhotoState(state) {
+  photoState.hidden = state === 'ready';
+  photoState.disabled = state !== 'error';
+  photoState.setAttribute('aria-label', state === 'error' ? 'Загрузить фото повторно' : 'Загрузка фото');
+  captionName.style.visibility = photoState.hidden ? '' : 'hidden';
 }
 
-/* ============================================
-   CROSSFADE — плавная смена фото
-   layerTop — текущий видимый слой
-   layerBot — следующий, грузится снизу
-   ============================================ */
-function showPhotoSrc(src) {
-  // Если уже идёт смена — ставим в очередь
-  if (isFading) { pendingSrc = src; return; }
-  isFading   = true;
-  pendingSrc = null;
-
-  layerBot.src = src;
-  layerBot.alt = photoAlt(currentPersonId, currentSeriesIdx);
-
-  const doFade = () => {
-    gsap.to(layerTop, {
-      opacity: 0,
-      duration: CONFIG.fadeDuration,
-      ease: 'power2.inOut',
-      onComplete: () => {
-        // Меняем слои местами
-        layerTop.style.zIndex  = '1';
-        layerBot.style.zIndex  = '2';
-        layerTop.style.opacity = '1';
-        layerTop.alt           = '';  // нижний слой скринридеру не нужен
-        const tmp = layerTop;
-        layerTop  = layerBot;
-        layerBot  = tmp;
-        isFading  = false;
-
-        // Если пришёл новый запрос пока фейдили — показываем его
-        if (pendingSrc) {
-          const next = pendingSrc;
-          pendingSrc = null;
-          showPhotoSrc(next);
-        }
-      }
-    });
-  };
-
-  // Если картинка уже загружена — фейдим сразу
-  if (layerBot.complete && layerBot.naturalWidth > 0) {
-    doFade();
+photoState.onclick = () => {
+  if (isMobile()) {
+    const img = document.querySelectorAll('.carousel-slide img')[currentSeriesIdx];
+    img.dataset.state = 'loading';
+    setPhotoState('loading');
+    img.src = img.dataset.photo;
   } else {
-    layerBot.onload  = doFade;
-    layerBot.onerror = () => {
-      isFading = false;
-      if (pendingSrc) {
-        const n = pendingSrc;
-        pendingSrc = null;
-        showPhotoSrc(n);
-      }
-    };
+    showPhotoSrc(currentSeries[currentSeriesIdx]);
   }
+};
+
+function showPhotoSrc(src) {
+  setPhotoState('loading');
+  const next = layerBot;
+  next.onload = () => {
+    next.onload = next.onerror = null;
+    next.style.opacity = '0';
+    if (!isMobile()) setPhotoState('ready');
+    next.style.zIndex = '2';
+    layerTop.style.zIndex = '1';
+    layerTop.alt = '';
+    [layerTop, layerBot] = [next, layerTop];
+    gsap.to(next, { opacity: 1, duration: 0.16, ease: 'power2.out' });
+  };
+  next.onerror = () => {
+    next.onload = next.onerror = null;
+    layerTop.style.opacity = '0';
+    next.style.opacity = '0';
+    if (!isMobile()) setPhotoState('error');
+  };
+  gsap.killTweensOf(next);
+  next.style.opacity = '0';
+  next.alt = photoAlt(currentPersonId, currentSeriesIdx);
+  next.src = src;
 }
 
 /* ============================================
@@ -526,6 +471,11 @@ function updateCaption(name, day) {
   const dayTotal  = document.getElementById('caption-day-total');
   const captionDay = document.getElementById('caption-day');
 
+  gsap.killTweensOf([captionName, captionDay]);
+  for (const label of [captionName, captionDay]) {
+    label.style.opacity = '1';
+    label.style.transform = '';
+  }
   if (captionName.textContent === name &&
       dayNum.textContent === `${day}/`) return;
 
@@ -533,6 +483,7 @@ function updateCaption(name, day) {
   gsap.to(targets, {
     opacity: 0, y: 4, duration: 0.15, ease: 'power2.in',
     onComplete: () => {
+      if (day !== currentPersonId) return;
       captionName.textContent = name;
       dayNum.textContent      = `${day}/`;
       dayTotal.textContent    = '365';
@@ -545,38 +496,16 @@ function updateCaption(name, day) {
    ПОКАЗАТЬ ЧЕЛОВЕКА — главная функция
    Устанавливает серию, показывает первое фото
    ============================================ */
-function showPerson(personId) {
+function showPerson(personId, index = 0) {
   const person = PEOPLE_DATA[personId];
   if (!person) return;
-
-  currentPersonId  = personId;
-  currentSeries    = person.series;
-  currentSeriesIdx = 0;
-
+  notice();
+  currentPersonId = personId;
+  currentSeries = person.series;
+  currentSeriesIdx = index;
   updateCaption(person.name, personId);
-
-  if (isMobile()) {
-    // Ждём загрузку первого фото — чтобы карусель не мигала серым
-    preloadSeries(personId);
-    const firstImg = preloadCache[currentSeries[0]];
-    let built = false;
-    const build = () => {
-      if (built || currentPersonId !== personId) return;
-      built = true;
-      buildCarousel(currentSeries, 0);
-    };
-
-    if (firstImg.complete && firstImg.naturalWidth > 0) {
-      build();
-    } else {
-      firstImg.addEventListener('load',  build, { once: true });
-      firstImg.addEventListener('error', build, { once: true });
-      setTimeout(build, 800); // фолбэк на медленной сети
-    }
-  } else {
-    showPhotoSrc(currentSeries[0]);
-  }
-
+  if (isMobile()) buildCarousel(currentSeries, index);
+  else showPhotoSrc(currentSeries[index]);
   updateSeriesIndicator();
 }
 
@@ -584,7 +513,9 @@ function showPerson(personId) {
    ИНДИКАТОР СЕРИИ — точки под фото
    Показывает сколько фото в серии и какое сейчас
    ============================================ */
-function updateSeriesIndicator() {
+function updateSeriesIndicator(updateAddress = true) {
+  if (updateAddress) syncLink();
+  if (isMobile()) loadNearbySlides();
   const indicator = document.getElementById('series-indicator');
   if (!indicator) return;
 
@@ -621,15 +552,12 @@ function updateSeriesIndicator() {
 }
 
 /* ============================================
-   СКРАБИНГ МЫШЬЮ ПО БОЛЬШОМУ ФОТО
-   Двигаешь мышь влево-вправо — листаешь серию
-   ============================================ */
-/* ============================================
    ШАГ ПО СЕРИИ — общий для клика, тачпада,
    свайпа и стрелок; всегда по кругу
    ============================================ */
 function stepSeries(dir) {
   if (currentSeries.length <= 1) return;
+  notice();
   const n = currentSeries.length;
   currentSeriesIdx = (currentSeriesIdx + dir + n) % n;
 
@@ -645,10 +573,6 @@ function stepSeries(dir) {
 function setupScrubbing() {
   const scrubOverlay = document.getElementById('scrub-overlay');
   if (!scrubOverlay) return;
-
-  // Единая модель листания: пошагово — клик, тачпад, стрелки, свайп.
-  // Скрабинг позицией мыши убран: он затирал выбор,
-  // сделанный колесом/стрелками, при любом сдвиге курсора.
 
   // Десктоп: клик по фото — следующее в серии
   scrubOverlay.addEventListener('click', () => stepSeries(1));
@@ -705,6 +629,7 @@ function setupScrubbing() {
    ============================================ */
 function setupKeyboard() {
   document.addEventListener('keydown', (e) => {
+    if (about.open) return;
     const cell = e.target.closest && e.target.closest('.cell');
     if (cell && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -721,6 +646,7 @@ function setupKeyboard() {
 
   // Фокус с клавиатуры на ещё не показанной ячейке — показываем её
   document.addEventListener('focusin', (e) => {
+    if (about.open) return;
     const cell = e.target.closest && e.target.closest('.cell');
     if (cell) loadAndRevealCell(cell);
   });
@@ -753,10 +679,10 @@ function attachEventsBoth() {
       if (!cell) return;
 
       cell.classList.add('is-active');
-      preloadSeries(parseInt(cell.dataset.num));
+
 
       hoverTimer = setTimeout(() => {
-        if (lastCell === cell) showPerson(parseInt(cell.dataset.num));
+        if (!about.open && lastCell === cell) showPerson(parseInt(cell.dataset.num));
       }, CONFIG.hoverDelay);
     });
 
@@ -938,12 +864,12 @@ function setupScrollBoth() {
    ============================================ */
 function loadFeaturedPhoto() {
   return new Promise(resolve => {
-    // При каждой загрузке — случайный человек из реальных фото
-    const num = randomPersonId();
+    // Прямая ссылка имеет приоритет над случайным выбором
+    const { id: num, index } = readLink() || { id: randomPersonId(), index: 0 };
 
     currentPersonId  = num;
     currentSeries    = PEOPLE_DATA[num].series;
-    currentSeriesIdx = 0;
+    currentSeriesIdx = index;
 
     captionName.textContent = PEOPLE_DATA[num].name;
     document.getElementById('caption-day-num').textContent   = `${num}/`;
@@ -951,8 +877,8 @@ function loadFeaturedPhoto() {
 
     // Мобайл: строим карусель, crossfade не нужен
     if (isMobile()) {
-      buildCarousel(currentSeries, 0);
-      updateSeriesIndicator();
+      buildCarousel(currentSeries, index);
+      updateSeriesIndicator(Boolean(location.hash));
       resolve();
       return;
     }
@@ -966,15 +892,18 @@ function loadFeaturedPhoto() {
     const finish = () => {
       if (done) return;
       done = true;
+      setPhotoState('ready');
+      layerTop.onload = layerTop.onerror = null;
       layerTop.style.opacity = '1';
-      updateSeriesIndicator();
+      updateSeriesIndicator(Boolean(location.hash));
       resolve();
     };
 
+    setPhotoState('loading');
     layerTop.onload  = finish;
-    layerTop.onerror = () => { if (!done) { done = true; resolve(); } };
-    layerTop.src     = currentSeries[0];
-    layerTop.alt     = photoAlt(num, 0);
+    layerTop.onerror = () => { finish(); layerTop.style.opacity = '0'; setPhotoState('error'); };
+    layerTop.src     = currentSeries[index];
+    layerTop.alt     = photoAlt(num, index);
 
     if (layerTop.complete && layerTop.naturalWidth > 0) finish();
   });
@@ -1037,13 +966,8 @@ function handleResize() {
       const src = currentSeries[currentSeriesIdx];
       if (src && layerTop.getAttribute('src') !== src) {
         if (gsap.killTweensOf) gsap.killTweensOf(layerTop);
-        isFading   = false;
-        pendingSrc = null;
-        layerTop.src           = src;
-        layerTop.alt           = photoAlt(currentPersonId, currentSeriesIdx);
-        layerTop.style.opacity = '1';
-        layerTop.style.zIndex  = '2';
-        layerBot.style.zIndex  = '1';
+        layerBot.onload = layerBot.onerror = null;
+        showPhotoSrc(src);
       }
       featuredWrap.classList.add('is-revealed');
       featuredEl.classList.add('is-open');
@@ -1058,10 +982,10 @@ function handleResize() {
    ============================================ */
 function getCarouselMetrics() {
   const vw      = window.innerWidth;
-  // Высота от #app (100lvh) — не зависит от состояния Safari-бара
+  // Высота видимой части окна при построении карусели
   const appH    = document.getElementById('app').offsetHeight || window.innerHeight;
-  const maxH    = Math.round(appH * 0.52);
-  const vwRatio = vw <= 480 ? 0.80 : 0.65;
+  const maxH    = Math.round(appH * 0.66);
+  const vwRatio = vw <= 480 ? 0.94 : 0.76;
   let slideW = Math.round(vw * vwRatio);
   let slideH = Math.round(slideW / CONFIG.featuredAspect);
   if (slideH > maxH) { slideH = maxH; slideW = Math.round(slideH * CONFIG.featuredAspect); }
@@ -1088,7 +1012,15 @@ function buildCarousel(series, idx) {
     slide.style.width  = slideW + 'px';
     slide.style.height = slideH + 'px';
     const img         = document.createElement('img');
-    img.src = src; img.alt = photoAlt(currentPersonId, i);
+    img.dataset.photo = src;
+    img.dataset.state = 'loading';
+    const settle = state => {
+      img.dataset.state = state;
+      if (img.isConnected && isMobile() && currentSeriesIdx === i) setPhotoState(state);
+    };
+    img.onload = () => settle('ready');
+    img.onerror = () => settle('error');
+    img.alt = photoAlt(currentPersonId, i);
     slide.appendChild(img);
     outer.appendChild(slide);
   });
@@ -1101,6 +1033,14 @@ function buildCarousel(series, idx) {
   logoHdr.style.width = slideW + 'px';
 
   outer.scrollLeft = idx * (slideW + gap);
+  loadNearbySlides();
+}
+
+function loadNearbySlides() {
+  document.querySelectorAll('.carousel-slide img').forEach((img, i) => {
+    if (Math.abs(i - currentSeriesIdx) <= 1 && !img.src) img.src = img.dataset.photo;
+    if (i === currentSeriesIdx) setPhotoState(img.dataset.state);
+  });
 }
 
 /* ============================================
@@ -1111,7 +1051,7 @@ function positionCarousel(idx, animate) {
   if (!outer) return;
   const { slideW, gap } = getCarouselMetrics();
   const target = idx * (slideW + gap);
-  if (animate) {
+  if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
     outer.scrollTo({ left: target, behavior: 'smooth' });
   } else {
     outer.scrollLeft = target;
@@ -1130,12 +1070,14 @@ function setupCarouselScroll() {
   outer.addEventListener('scroll', () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      if (!isMobile()) return;
       const { slideW, gap } = getCarouselMetrics();
       const newIdx = Math.max(0, Math.min(
         currentSeries.length - 1,
         Math.round(outer.scrollLeft / (slideW + gap))
       ));
       if (newIdx !== currentSeriesIdx) {
+        notice();
         currentSeriesIdx = newIdx;
         updateSeriesIndicator();
       }
@@ -1156,12 +1098,20 @@ async function init() {
     gsap.globalTimeline.timeScale(100);
   }
 
-  PEOPLE_DATA = buildPeopleData();
-  applyLayout();        // раскладка сразу — без сдвига вёрстки, пока грузится JSON
-  await loadRealData(); // реальные фото из photos/ перекрывают заглушки
-  shuffledIndices = null;
-  applyLayout();        // пересобираем сетку: реальные фото — первыми
+  statusBox.querySelector('button').onclick = () => location.reload();
+  try {
+    await loadRealData();
+  } catch {
+    notice('Не удалось загрузить портреты.', true);
+    return;
+  }
+  applyLayout();
   await loadFeaturedPhoto();
+  window.addEventListener('hashchange', () => {
+    const link = readLink();
+    if (link) showPerson(link.id, link.index);
+    else syncLink();
+  });
 
   // На мобайле сетку строим ПОСЛЕ карусели (нужен корректный offsetHeight col-bottom)
   if (isMobile()) buildMobileGrid();
@@ -1184,10 +1134,28 @@ async function init() {
 
   setupScrubbing();
   setupKeyboard();
+  // При смене высоты Safari сохраняем текущий кадр и позицию ленты.
+  new ResizeObserver(() => {
+    if (!isMobile() || window.innerWidth !== lastViewportW) return;
+    const outer = document.getElementById('carousel-outer');
+    const { slideW, slideH } = getCarouselMetrics();
+    if (outer.offsetWidth !== slideW || outer.offsetHeight !== slideH) {
+      buildCarousel(currentSeries, currentSeriesIdx);
+    }
+  }).observe(document.getElementById('app'));
+  new ResizeObserver(() => {
+    sizeMobileGrid();
+    updateStripEdges();
+  }).observe(document.getElementById('col-bottom'));
   window.addEventListener('resize', handleResize);
 }
 
 /* ============================================
    ЗАПУСК
    ============================================ */
+const about = document.getElementById('about');
+document.getElementById('about-open').onclick = () => about.showModal();
+about.addEventListener('click', event => {
+  if (event.target === about) about.close();
+});
 document.addEventListener('DOMContentLoaded', init);
