@@ -4,7 +4,7 @@
 const CONFIG = {
   total:            365,
   photoAspect:      2 / 3,   // ячейки сетки (превью кадрируются)
-  featuredAspect:   4 / 5,   // область большого фото: фото вписано целиком
+  featuredAspect:   0.77,    // высота под самый узкий портрет архива (920 × 1190)
   centerWidthRatio: 0.28,
   cellGap:          10,
   stepDelay:        36,
@@ -177,7 +177,7 @@ function calcLayout() {
   const maxFeatH  = Math.max(100, vh - reservedH);
 
   let featW = centerW - 32;
-  let featH = Math.round(featW / CONFIG.featuredAspect);
+  let featH = Math.ceil(featW / CONFIG.featuredAspect);
 
   if (featH > maxFeatH) {
     featH = maxFeatH;
@@ -187,7 +187,7 @@ function calcLayout() {
   // Чётный featW — чтобы offset = (centerW - featW) / 2
   // всегда был целым числом и фото стояло ровно
   if (featW % 2 !== 0) featW -= 1;
-  featH = Math.round(featW / CONFIG.featuredAspect);
+  featH = Math.ceil(featW / CONFIG.featuredAspect);
 
   return { vw, vh, centerW, sideW, featW, featH };
 }
@@ -377,6 +377,17 @@ function buildMobileGrid() {
 /* ============================================
    МОБИЛЬНЫЕ СОБЫТИЯ — тап меняет фото
    ============================================ */
+function animateSelection(cell, touch) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // scale работает независимо от transform при наведении и выборе.
+  cell.animate([
+    { scale: '1', easing: 'ease-in-out' },
+    { scale: touch ? '0.97' : '0.96', offset: 0.36, easing: 'ease-in-out' },
+    { scale: touch ? '1.002' : '1.005', offset: 0.8, easing: 'ease-in-out' },
+    { scale: '1' },
+  ], { duration: touch ? 290 : 350 });
+}
+
 function attachMobileEvents() {
   const colBottom = document.getElementById('col-bottom');
   let activeCell  = null;
@@ -388,6 +399,7 @@ function attachMobileEvents() {
 
     if (activeCell) activeCell.classList.remove('is-active');
     activeCell = cell;
+    animateSelection(cell, true);
     cell.classList.add('is-active');
 
     showPerson(parseInt(cell.dataset.num));
@@ -698,6 +710,7 @@ function attachEventsBoth() {
       const cell = e.target.closest('.cell');
       if (!cell) return;
       clearTimeout(hoverTimer);
+      animateSelection(cell, e.pointerType === 'touch');
       showPerson(parseInt(cell.dataset.num));
     });
   }
@@ -987,8 +1000,8 @@ function getCarouselMetrics() {
   const maxH    = Math.round(appH * 0.66);
   const vwRatio = vw <= 480 ? 0.94 : 0.76;
   let slideW = Math.round(vw * vwRatio);
-  let slideH = Math.round(slideW / CONFIG.featuredAspect);
-  if (slideH > maxH) { slideH = maxH; slideW = Math.round(slideH * CONFIG.featuredAspect); }
+  let slideH = Math.ceil(slideW / CONFIG.featuredAspect);
+  if (slideH > maxH) { slideH = maxH; slideW = Math.floor(slideH * CONFIG.featuredAspect); }
   return { slideW, slideH, gap: 16 };
 }
 
